@@ -1,0 +1,6 @@
+apiVersion: v2
+name: test-runner
+description: Red team test runner - FastAPI API plus queue workers, each queue autoscaled by KEDA
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

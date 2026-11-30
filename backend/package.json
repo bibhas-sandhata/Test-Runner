@@ -1,0 +1,41 @@
+{
+  "name": "promptfoo-orchestrator-backend",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Red-team backend for promptfoo orchestrator: generate adversarial test cases from a target prompt, then execute them sharded across BullMQ workers.",
+  "type": "commonjs",
+  "main": "dist/index.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=../.env src/index.ts",
+    "build": "tsc -p . && node -e \"require('fs').copyFileSync('src/db/schema.sql','dist/db/schema.sql')\"",
+    "start": "node dist/index.js",
+    "typecheck": "tsc -p . --noEmit",
+    "sync-catalog": "node scripts/sync-promptfoo-catalog.cjs"
+  },
+  "dependencies": {
+    "bullmq": "^5.34.0",
+    "cors": "^2.8.5",
+    "exceljs": "^4.4.0",
+    "express": "^4.21.1",
+    "google-auth-library": "^11.3.4",
+    "google-translate-api-x": "^10.7.3",
+    "ioredis": "^5.4.1",
+    "pdfkit": "^0.20.2",
+    "pg": "^8.13.1",
+    "playwright-core": "^1.64.1",
+    "promptfoo": "^0.126.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^4.17.21",
+    "@types/node": "^22.10.1",
+    "@types/pdfkit": "^0.17.7",
+    "@types/pg": "^8.11.10",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

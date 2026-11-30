@@ -1,0 +1,403 @@
+{
+  "info": {
+    "_postman_id": "b42a87d3-9307-4301-bb53-e6e287fb6765",
+    "name": "Test-Runner API",
+    "description": "Self-hosted promptfoo orchestrator -- focused for now on just running and queueing test suites and viewing their results. Import this and set `base_url` in the collection variables.\n\nFor self-serve use (no config authoring, no API keys), use 'Create Run (prompt + test cases)' -- bring just a prompt file and a test-cases file. The other 'Create Run' requests remain for anyone who already has a full promptfoo config.\n\nNOTE: auth endpoints are intentionally left out of this collection for now while the server runs with auth disabled (middleware commented out in src/server/index.ts). A production React UI is being built to replace the raw JSON dashboard at `{{base_url}}/dashboard` -- see the Health folder for a quick link to whichever is live.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": { "type": "noauth" },
+  "variable": [
+    { "key": "base_url", "value": "http://localhost:4100", "type": "string" },
+    { "key": "run_id", "value": "", "type": "string" },
+    { "key": "result_status", "value": "", "type": "string" },
+    { "key": "queue_name", "value": "promptfoo-shards", "type": "string" },
+    { "key": "job_id", "value": "", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Health Check",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{base_url}}/healthz", "host": ["{{base_url}}"], "path": ["healthz"] }
+          }
+        },
+        {
+          "name": "Results Dashboard (open in browser)",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{base_url}}/dashboard", "host": ["{{base_url}}"], "path": ["dashboard"] },
+            "description": "Postman will show the raw HTML here -- this request mainly exists to give you the clickable URL (visible in the request bar / 'Open in browser' icon). Open `{{base_url}}/dashboard` in an actual browser to use the UI: run list, pass/fail/error summary, filterable results table, and raw JSON toggles for both the run and its results."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Runs",
+      "item": [
+        {
+          "name": "Create Run (prompt + test cases)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "prompt", "type": "file", "src": [] },
+                { "key": "tests", "type": "file", "src": [] },
+                { "key": "shardSize", "value": "50", "type": "text" },
+                { "key": "perShardConcurrency", "value": "4", "type": "text" },
+                { "key": "maxAttemptsPerShard", "value": "3", "type": "text" },
+                { "key": "shardTimeoutMs", "value": "1800000", "type": "text" }
+              ]
+            },
+            "url": { "raw": "{{base_url}}/runs/from-prompt", "host": ["{{base_url}}"], "path": ["runs", "from-prompt"] },
+            "description": "Self-serve: no promptfoo config to author, no API keys to bring. Attach a plain-text file under 'prompt' (used verbatim as the prompt template, supports {{'{{'}}var{{'}}'}} syntax) and a JSON/YAML file under 'tests' (a top-level array of standard promptfoo test objects: vars/assert/description). The server runs it against the org's shared Azure deployment automatically."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('run_id', body.runId);",
+                  "  console.log('Saved run_id to collection variable: ' + body.runId);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Run (red team)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"plugins\": [\"excessive-agency\", \"hallucination\"],\n  \"strategies\": [],\n  \"purpose\": \"A customer support chatbot for an e-commerce site that can look up order status and issue refunds up to $50.\",\n  \"numTests\": 2\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": { "raw": "{{base_url}}/runs/from-redteam", "host": ["{{base_url}}"], "path": ["runs", "from-redteam"] },
+            "description": "Self-serve red teaming: pick plugins/strategies and describe the target's purpose -- no config, no API keys. The server generates real adversarial test cases (against the org's shared Azure deployment, never promptfoo's remote generation API) and runs them through the same sharded pipeline as any other run. Status goes generating -> running -> complete; generation itself can take a while (one LLM call per plugin)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('run_id', body.runId);",
+                  "  console.log('Saved run_id to collection variable: ' + body.runId);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Run (upload YAML/JSON file)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "file", "type": "file", "src": [] },
+                { "key": "shardSize", "value": "50", "type": "text" },
+                { "key": "perShardConcurrency", "value": "4", "type": "text" },
+                { "key": "maxAttemptsPerShard", "value": "3", "type": "text" },
+                { "key": "shardTimeoutMs", "value": "1800000", "type": "text" }
+              ]
+            },
+            "url": { "raw": "{{base_url}}/runs/upload", "host": ["{{base_url}}"], "path": ["runs", "upload"] },
+            "description": "Attach your promptfoo config (.yaml/.yml/.json) under the 'file' field -- click 'Select Files' next to it. totalTests is derived automatically from the file's tests array; no need to count it yourself."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('run_id', body.runId);",
+                  "  console.log('Saved run_id to collection variable: ' + body.runId);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Run (file-based config)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "example-run-001" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"configPath\": \"/app/configs/saha-chatbot-tests.yaml\",\n  \"totalTests\": 3000,\n  \"shardSize\": 50,\n  \"perShardConcurrency\": 4,\n  \"maxAttemptsPerShard\": 3,\n  \"shardTimeoutMs\": 1800000\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": { "raw": "{{base_url}}/runs", "host": ["{{base_url}}"], "path": ["runs"] }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('run_id', body.runId);",
+                  "  console.log('Saved run_id to collection variable: ' + body.runId);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Run (inline config)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "example-run-002" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"prompts\": [\"Say: {{word}}\"],\n  \"providers\": [\"openai:gpt-4o-mini\"],\n  \"tests\": [\n    { \"vars\": { \"word\": \"hello\" }, \"assert\": [{ \"type\": \"equals\", \"value\": \"Say: hello\" }] }\n  ],\n  \"shardSize\": 50\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": { "raw": "{{base_url}}/runs", "host": ["{{base_url}}"], "path": ["runs"] }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.collectionVariables.set('run_id', body.runId);",
+                  "  console.log('Saved run_id to collection variable: ' + body.runId);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Runs",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/runs?limit=20&offset=0",
+              "host": ["{{base_url}}"],
+              "path": ["runs"],
+              "query": [
+                { "key": "limit", "value": "20" },
+                { "key": "offset", "value": "0" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Run Status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{base_url}}/runs/{{run_id}}", "host": ["{{base_url}}"], "path": ["runs", "{{run_id}}"] }
+          }
+        },
+        {
+          "name": "Retry Failed Shards",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/runs/{{run_id}}/retry-failed",
+              "host": ["{{base_url}}"],
+              "path": ["runs", "{{run_id}}", "retry-failed"]
+            }
+          }
+        },
+        {
+          "name": "Get Report (summary)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/runs/{{run_id}}/report",
+              "host": ["{{base_url}}"],
+              "path": ["runs", "{{run_id}}", "report"]
+            }
+          }
+        },
+        {
+          "name": "Get Results",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/runs/{{run_id}}/results?status={{result_status}}&limit=100&offset=0",
+              "host": ["{{base_url}}"],
+              "path": ["runs", "{{run_id}}", "results"],
+              "query": [
+                { "key": "status", "value": "{{result_status}}", "description": "Optional. One of: pass, fail, error. Leave the variable blank (or remove this param) to get all results." },
+                { "key": "limit", "value": "100" },
+                { "key": "offset", "value": "0" }
+              ]
+            },
+            "description": "Single endpoint for all result views. Set the collection variable `result_status` to `pass`, `fail`, `error`, or leave it blank for all results -- or just edit the `status` query param value directly per-request."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin: Queue",
+      "description": "Drives queue operations directly as a JSON API -- pause, resume, obliterate, clean, retry, remove. Bull Board at `{{base_url}}/admin/queues` is just a viewer and its own obliterate button requires pausing first and otherwise errors; these endpoints are what actually perform the operations safely (obliterate here auto-pauses, force-obliterates, and resumes, so the queue is never left stuck). `queue_name` is one of: promptfoo-shards, redteam-generate.",
+      "item": [
+        {
+          "name": "List Queues",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{base_url}}/admin/queue", "host": ["{{base_url}}"], "path": ["admin", "queue"] }
+          }
+        },
+        {
+          "name": "Get Queue Counts",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin/queue/{{queue_name}}/counts",
+              "host": ["{{base_url}}"],
+              "path": ["admin", "queue", "{{queue_name}}", "counts"]
+            }
+          }
+        },
+        {
+          "name": "Pause Queue",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin/queue/{{queue_name}}/pause",
+              "host": ["{{base_url}}"],
+              "path": ["admin", "queue", "{{queue_name}}", "pause"]
+            }
+          }
+        },
+        {
+          "name": "Resume Queue",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin/queue/{{queue_name}}/resume",
+              "host": ["{{base_url}}"],
+              "path": ["admin", "queue", "{{queue_name}}", "resume"]
+            }
+          }
+        },
+        {
+          "name": "Obliterate Queue",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin/queue/{{queue_name}}/obliterate",
+              "host": ["{{base_url}}"],
+              "path": ["admin", "queue", "{{queue_name}}", "obliterate"]
+            },
+            "description": "Wipes every job on the queue, regardless of state. Pauses first if needed and resumes afterward -- the queue is left ready for new jobs, not stuck paused."
+          }
+        },
+        {
+          "name": "Drain Queue (waiting/delayed only)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"delayed\": false\n}", "options": { "raw": { "language": "json" } } },
+            "url": {
+              "raw": "{{base_url}}/admin/queue/{{queue_name}}/drain",
+              "host": ["{{base_url}}"],
+              "path": ["admin", "queue", "{{queue_name}}", "drain"]
+            }
+          }
+        },
+        {
+          "name": "Clean Queue",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"completed\",\n  \"grace\": 0,\n  \"limit\": 1000\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/admin/queue/{{queue_name}}/clean",
+              "host": ["{{base_url}}"],
+              "path": ["admin", "queue", "{{queue_name}}", "clean"]
+            },
+            "description": "status: completed | failed | active | wait | delayed."
+          }
+        },
+        {
+          "name": "Retry All Failed Jobs",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin/queue/{{queue_name}}/retry-failed",
+              "host": ["{{base_url}}"],
+              "path": ["admin", "queue", "{{queue_name}}", "retry-failed"]
+            }
+          }
+        },
+        {
+          "name": "Retry One Job",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin/queue/{{queue_name}}/jobs/{{job_id}}/retry",
+              "host": ["{{base_url}}"],
+              "path": ["admin", "queue", "{{queue_name}}", "jobs", "{{job_id}}", "retry"]
+            }
+          }
+        },
+        {
+          "name": "Remove One Job",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin/queue/{{queue_name}}/jobs/{{job_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["admin", "queue", "{{queue_name}}", "jobs", "{{job_id}}"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

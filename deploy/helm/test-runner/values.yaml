@@ -1,0 +1,125 @@
+# Test Runner on EKS. Requires KEDA (keda.sh) in the cluster.
+image:
+  repository: <account>.dkr.ecr.<region>.amazonaws.com/test-runner-backend
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+
+# Secrets are never in values. Create this Secret from AWS Secrets Manager (External Secrets
+# Operator, see externalSecret below) or by hand. Keys read by the app:
+#   DATABASE_URL, REDIS_URL (required); AZURE_API_KEY, PROMPTFOO_API_KEY, CALLBACK_SECRET, API_KEYS
+existingSecret: test-runner-secrets
+
+externalSecret:
+  enabled: false
+  secretStoreRef: { name: aws-secrets-manager, kind: ClusterSecretStore }
+  remoteKey: test-runner/prod          # one JSON secret holding the keys above
+  refreshInterval: 1h
+
+# Non-secret settings shared by every pod (see backend-py/.env.example).
+env:
+  AUTH_MODE: proxy
+  AZURE_API_HOST: ""
+  AZURE_DEPLOYMENT_NAME: ""
+  PROMPTFOO_CLOUD_API_URL: ""
+  PROMPTFOO_REMOTE_APP_BASE_URL: ""
+  PROMPTFOO_DISABLE_REMOTE_GENERATION: "true"
+  TRANSLATE_DISABLED: "true"
+  CORS_ORIGIN: ""
+  PUBLIC_UI_URL: ""
+  CALLBACK_ALLOWED_HOSTS: ""
+  # Global model budget shared by all pods. Set just under the provider quota.
+  MODEL_RPM: "0"
+  MODEL_TPM: "0"
+  RUNS_BASE_DIR: /data/runs
+  WORKER_STATE_DIR: /tmp/promptfoo-workers
+
+# Run files (suites, per-job results, merged reports) are written by workers and read by the API,
+# so every pod mounts the same ReadWriteMany volume (EFS on EKS).
+runsVolume:
+  existingClaim: ""          # use an existing RWX claim, or let the chart create one
+  create: true
+  storageClassName: efs-sc
+  size: 50Gi
+
+api:
+  replicas: 2
+  port: 4100
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { memory: 1Gi }
+  service:
+    type: ClusterIP
+    port: 80
+
+# KEDA reads queue depth straight from Redis (BullMQ lists bull:<queue>:wait and :active).
+keda:
+  redisAddress: redis.internal:6379   # host:port, no scheme
+  databaseIndex: "0"
+  enableTLS: "false"
+  # Secret + key holding the Redis password (leave empty when Redis has no AUTH).
+  passwordSecret: ""
+  passwordKey: REDIS_PASSWORD
+  pollingInterval: 15
+  cooldownPeriod: 300
+
+# One Deployment + ScaledObject per worker group. `queues` -> WORKER_QUEUES; `queueNames` are the
+# BullMQ queues KEDA watches. `jobsPerPod` is the KEDA target (waiting or active jobs per replica,
+# match it to the group's concurrency). maxReplicas is the real ceiling; derive it from the quota:
+#   in-flight model calls ~= replicas x concurrency x tests in parallel per job.
+workers:
+  single:
+    queues: single
+    queueNames: [promptfoo-shards]
+    env:
+      SHARD_WORKER_CONCURRENCY: "4"
+      DEFAULT_PER_SHARD_CONCURRENCY: "8"
+    jobsPerPod: 4
+    minReplicas: 0
+    maxReplicas: 10
+    terminationGracePeriodSeconds: 600
+    resources:
+      requests: { cpu: "1", memory: 2Gi }
+      limits: { memory: 4Gi }
+  iterative:
+    queues: iterative
+    queueNames: [promptfoo-shards-iterative]
+    env:
+      ITERATIVE_WORKER_CONCURRENCY: "8"
+    jobsPerPod: 8
+    minReplicas: 0
+    maxReplicas: 10
+    terminationGracePeriodSeconds: 900
+    resources:
+      requests: { cpu: "1", memory: 3Gi }
+      limits: { memory: 6Gi }
+  multiturn:
+    queues: multiturn
+    queueNames: [promptfoo-shards-multiturn]
+    env:
+      MULTITURN_WORKER_CONCURRENCY: "8"
+    jobsPerPod: 8
+    minReplicas: 0
+    maxReplicas: 10
+    terminationGracePeriodSeconds: 900
+    resources:
+      requests: { cpu: "1", memory: 3Gi }
+      limits: { memory: 6Gi }
+  # Generation, Enterprise push and callbacks are light: one small always-on deployment.
+  control:
+    queues: generate,push,callback
+    queueNames: [redteam-generate, enterprise-push, run-callback]
+    env:
+      GENERATE_WORKER_CONCURRENCY: "2"
+    jobsPerPod: 2
+    minReplicas: 1
+    maxReplicas: 3
+    terminationGracePeriodSeconds: 300
+    resources:
+      requests: { cpu: 500m, memory: 1Gi }
+      limits: { memory: 2Gi }
+
+podSecurityContext:
+  runAsNonRoot: true
+  fsGroup: 1000
+nodeSelector: {}
+tolerations: []

@@ -1,0 +1,110 @@
+name: promptfoo-orchestrator
+
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: testrunner
+      POSTGRES_PASSWORD: testrunner
+      POSTGRES_DB: test_runner
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U testrunner -d test_runner"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # Python backend (FastAPI + BullMQ workers running the promptfoo CLI). API + workers in one
+  # process (ROLE=all). To scale execution, run more replicas of a ROLE=worker service from the
+  # same image and set this one to ROLE=api.
+  backend:
+    build: ./backend-py
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://testrunner:testrunner@postgres:5432/test_runner
+      REDIS_URL: redis://redis:6379
+      RUNS_BASE_DIR: /app/runs
+      CUSTOM_PROVIDERS_DIR: /app/configs
+      PORT: "4100"
+    ports:
+      - "4100:4100"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:4100/healthz').status==200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    volumes:
+      - ./runs:/app/runs
+      # Custom (Python/JS) target provider scripts -- edit without rebuilding.
+      - ./backend-py/configs:/app/configs
+
+  # Previous Node backend, kept until the Python one is signed off:
+  #   docker compose --profile node up backend-node   (stop `backend` first -- same port)
+  # API + workers in one process (ROLE=all). To scale execution, add a second service from
+  # the same image with ROLE=worker and set this one to ROLE=api.
+  backend-node:
+    profiles: [node]
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://testrunner:testrunner@postgres:5432/test_runner
+      REDIS_URL: redis://redis:6379
+      RUNS_BASE_DIR: /app/runs
+      CUSTOM_PROVIDERS_DIR: /app/configs
+    ports:
+      - "4100:4100"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4100/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    volumes:
+      - ./runs:/app/runs
+      # Custom (Python/JS) target provider scripts -- edit without rebuilding.
+      - ./backend/configs:/app/configs
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: http://localhost:4100
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "8080:80"
+
+volumes:
+  redis-data:
+  postgres-data:

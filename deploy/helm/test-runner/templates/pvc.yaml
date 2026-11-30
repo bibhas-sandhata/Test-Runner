@@ -1,0 +1,15 @@
+{{- if and .Values.runsVolume.create (not .Values.runsVolume.existingClaim) }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "tr.runsClaim" . }}
+  labels: {{- include "tr.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep   # run results survive an uninstall
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: {{ .Values.runsVolume.storageClassName }}
+  resources:
+    requests:
+      storage: {{ .Values.runsVolume.size }}
+{{- end }}

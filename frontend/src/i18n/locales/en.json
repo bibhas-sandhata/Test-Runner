@@ -1,0 +1,103 @@
+{
+  "app": {
+    "name": "PROMPTFOO ORCHESTRATOR",
+    "tagline": "red teaming",
+    "footer": "Self-hosted promptfoo orchestrator",
+    "language": "Language"
+  },
+  "nav": {
+    "menu": "Menu",
+    "queueGroup": "Queue",
+    "dashboard": "Dashboard",
+    "testRuns": "Test Runs",
+    "live": "Live",
+    "queue": "Queue"
+  },
+  "titles": {
+    "dashboard": "Dashboard",
+    "testRuns": "Test Runs",
+    "newScan": "New scan",
+    "runDetail": "Run detail",
+    "live": "Live",
+    "queue": "Queue"
+  },
+  "pages": {
+    "dashboard": {
+      "title": "Dashboard",
+      "description": "Self-hosted promptfoo orchestrator -- generate adversarial test cases from a prompt and run them at scale."
+    },
+    "testRuns": {
+      "title": "Test Runs",
+      "description": "All red team scans and their results."
+    },
+    "newScan": {
+      "title": "New red team scan",
+      "description": "Pick a target and its prompt, choose what to attack with -- adversarial test cases get generated, then run against the target."
+    },
+    "live": {
+      "title": "Live execution",
+      "description": "What is executing right now: test shards and test-case generation, with progress updating as each test case completes. Select a state to open those jobs in the queue table."
+    },
+    "queue": {
+      "title": "Queue",
+      "description": "Monitor background jobs, queue health, and execution history."
+    }
+  },
+  "actions": {
+    "newScan": "New scan",
+    "cancel": "Cancel",
+    "shards": "Shards",
+    "export": "Export",
+    "refresh": "Refresh",
+    "retryFailed": "Retry failed shards",
+    "generateRun": "Generate & run"
+  },
+  "run": {
+    "tabs": {
+      "results": "Results",
+      "testCases": "Test cases",
+      "configuration": "Configuration"
+    }
+  },
+  "scan": {
+    "mode": {
+      "form": "Form",
+      "yaml": "YAML"
+    },
+    "steps": {
+      "target": {
+        "title": "Target",
+        "description": "What gets attacked, and the prompt it runs with."
+      },
+      "setup": {
+        "title": "Red team setup",
+        "description": "What to attack with -- these drive which adversarial test cases get generated."
+      },
+      "run": {
+        "title": "Generate & run",
+        "description": "Test cases are generated first, then executed in parallel shards."
+      }
+    }
+  },
+  "status": {
+    "running": "running",
+    "active": "active",
+    "pending": "pending",
+    "generating": "generating",
+    "generated": "generated",
+    "aggregating": "aggregating",
+    "complete": "complete",
+    "completed": "completed",
+    "done": "done",
+    "complete_with_failures": "complete with failures",
+    "cancelled": "cancelled",
+    "paused": "paused",
+    "dead": "dead",
+    "failed": "failed",
+    "waiting": "waiting",
+    "delayed": "delayed",
+    "pass": "pass",
+    "fail": "fail",
+    "error": "error"
+  }
+}

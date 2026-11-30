@@ -1,0 +1,110 @@
+{{- $root := . -}}
+{{- range $name, $w := .Values.workers }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "tr.name" $root }}-worker-{{ $name }}
+  labels:
+    {{- include "tr.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: worker-{{ $name }}
+spec:
+  # KEDA owns the replica count; this is only the starting size.
+  replicas: {{ $w.minReplicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ $root.Release.Name }}
+      app.kubernetes.io/component: worker-{{ $name }}
+  template:
+    metadata:
+      labels:
+        {{- include "tr.labels" $root | nindent 8 }}
+        app.kubernetes.io/component: worker-{{ $name }}
+      annotations:
+        checksum/env: {{ include (print $root.Template.BasePath "/configmap.yaml") $root | sha256sum }}
+    spec:
+      # On scale-down the worker stops taking jobs and finishes the ones it has; a job still
+      # running at the deadline is picked up by another pod from its per-test checkpoint.
+      terminationGracePeriodSeconds: {{ $w.terminationGracePeriodSeconds }}
+      securityContext: {{- toYaml $root.Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: worker
+          image: "{{ $root.Values.image.repository }}:{{ $root.Values.image.tag }}"
+          imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+          env:
+            - name: ROLE
+              value: worker
+            - name: WORKER_QUEUES
+              value: {{ $w.queues | quote }}
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            {{- range $k, $v := $w.env }}
+            - name: {{ $k }}
+              value: {{ $v | quote }}
+            {{- end }}
+          envFrom: {{- include "tr.envFrom" $root | nindent 12 }}
+          resources: {{- toYaml $w.resources | nindent 12 }}
+          volumeMounts: {{- include "tr.mounts" $root | nindent 12 }}
+      volumes: {{- include "tr.volumes" $root | nindent 8 }}
+      {{- with $root.Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $root.Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ include "tr.name" $root }}-worker-{{ $name }}
+  labels: {{- include "tr.labels" $root | nindent 4 }}
+spec:
+  scaleTargetRef:
+    name: {{ include "tr.name" $root }}-worker-{{ $name }}
+  minReplicaCount: {{ $w.minReplicas }}
+  maxReplicaCount: {{ $w.maxReplicas }}
+  pollingInterval: {{ $root.Values.keda.pollingInterval }}
+  cooldownPeriod: {{ $root.Values.keda.cooldownPeriod }}
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 300
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 60
+  # KEDA scales on the largest trigger. Waiting jobs bring pods up; counting active jobs as well
+  # keeps pods alive while they are still working, so scale-down does not cut running tests.
+  triggers:
+    {{- range $q := $w.queueNames }}
+    {{- range $list := list "wait" "active" }}
+    - type: redis
+      metadata:
+        address: {{ $root.Values.keda.redisAddress | quote }}
+        databaseIndex: {{ $root.Values.keda.databaseIndex | quote }}
+        enableTLS: {{ $root.Values.keda.enableTLS | quote }}
+        listName: "bull:{{ $q }}:{{ $list }}"
+        listLength: {{ $w.jobsPerPod | quote }}
+        activationListLength: "0"
+      {{- if $root.Values.keda.passwordSecret }}
+      authenticationRef:
+        name: {{ include "tr.name" $root }}-redis-auth
+      {{- end }}
+    {{- end }}
+    {{- end }}
+{{- end }}
+{{- if .Values.keda.passwordSecret }}
+---
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: {{ include "tr.name" . }}-redis-auth
+spec:
+  secretTargetRef:
+    - parameter: password
+      name: {{ .Values.keda.passwordSecret }}
+      key: {{ .Values.keda.passwordKey }}
+{{- end }}

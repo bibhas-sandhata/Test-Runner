@@ -1,0 +1,9 @@
+{
+  "name": "promptfoo-orchestrator-runtime",
+  "private": true,
+  "description": "Node runtime for the Python backend: the promptfoo CLI the workers run as a subprocess, and ioredis for the shared rate-limit hook.",
+  "dependencies": {
+    "ioredis": "5.4.1",
+    "promptfoo": "0.126.0"
+  }
+}
